@@ -8,6 +8,42 @@ import { ptBR } from 'date-fns/locale'
 import { useAuth } from '@/hooks/use-auth'
 import { registrarPonto, fetchPontoDiario } from '@/services/ponto'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import SaidaConfirmacaoOverlay from '@/components/ponto/SaidaConfirmacaoOverlay'
+
+function calcMinutosTrabalhadosDoDia(record: {
+  entrada: string | null
+  saida_almoco: string | null
+  retorno_almoco: string | null
+  saida: string | null
+}): number | null {
+  const toMin = (t: string | null) => {
+    if (!t) return null
+    const [h, m] = t.split(':').map(Number)
+    if (Number.isNaN(h) || Number.isNaN(m)) return null
+    return h * 60 + m
+  }
+  const entrada = toMin(record.entrada)
+  const saida = toMin(record.saida)
+  if (entrada === null || saida === null) return null
+
+  const saidaAlmoco = toMin(record.saida_almoco)
+  const retornoAlmoco = toMin(record.retorno_almoco)
+
+  let total = saida - entrada
+  if (saidaAlmoco !== null && retornoAlmoco !== null && retornoAlmoco > saidaAlmoco) {
+    total -= retornoAlmoco - saidaAlmoco
+  }
+  return total > 0 ? total : null
+}
+
+function formatHorasTrabalhadas(minutos: number | null): string | null {
+  if (minutos === null) return null
+  const h = Math.floor(minutos / 60)
+  const m = minutos % 60
+  if (h === 0) return `${m}min`
+  if (m === 0) return `${h}h`
+  return `${h}h ${m}min`
+}
 
 const RESTAURANT_COORDS = { lat: -23.684373976093497, lon: -46.552994816658426 }
 const MAX_RADIUS = 50
@@ -27,6 +63,13 @@ function getDistance(lat1: number, lon1: number, lat2: number, lon2: number) {
 }
 
 type PontoStep = 'loading' | 'entrada' | 'saida_almoco' | 'retorno_almoco' | 'saida' | 'concluido'
+
+interface PontoDiarioRecord {
+  entrada: string | null
+  saida_almoco: string | null
+  retorno_almoco: string | null
+  saida: string | null
+}
 
 interface CameraCaptureProps {
   open: boolean
@@ -207,12 +250,14 @@ export default function Ponto() {
   const [step, setStep] = useState<PontoStep>('loading')
   const [showCamera, setShowCamera] = useState(false)
   const [userLocation, setUserLocation] = useState<{ lat: number; lon: number } | null>(null)
+  const [showSaidaConfirmacao, setShowSaidaConfirmacao] = useState(false)
+  const [horasTrabalhadasTexto, setHorasTrabalhadasTexto] = useState<string | null>(null)
 
   const { toast } = useToast()
   const { user } = useAuth()
 
-  const loadPontoStatus = async () => {
-    if (!user) return
+  const loadPontoStatus = async (): Promise<PontoDiarioRecord | null> => {
+    if (!user) return null
     try {
       const today = format(new Date(), 'yyyy-MM-dd')
       const { record } = await fetchPontoDiario(user.id, today)
@@ -230,9 +275,11 @@ export default function Ponto() {
       } else {
         setStep('entrada')
       }
+      return record ?? null
     } catch (e) {
       console.error(e)
       setStep('entrada')
+      return null
     }
   }
 
@@ -312,7 +359,13 @@ export default function Ponto() {
         })
       }
 
-      await loadPontoStatus()
+      const record = await loadPontoStatus()
+
+      if (tipoPonto === 'saída') {
+        const minutos = record ? calcMinutosTrabalhadosDoDia(record) : null
+        setHorasTrabalhadasTexto(formatHorasTrabalhadas(minutos))
+        setShowSaidaConfirmacao(true)
+      }
     } catch (err: any) {
       if (err.message === 'FORA_DO_HORARIO_PERMITIDO') {
         toast({
@@ -439,6 +492,12 @@ export default function Ponto() {
       </div>
 
       <CameraCapture open={showCamera} onOpenChange={setShowCamera} onCapture={processPonto} />
+
+      <SaidaConfirmacaoOverlay
+        open={showSaidaConfirmacao}
+        horasTexto={horasTrabalhadasTexto}
+        onOk={() => setShowSaidaConfirmacao(false)}
+      />
     </div>
   )
 }
