@@ -188,4 +188,18 @@
     page-break-after: always;
     break-after: page;
   }
+
+  /* Impressão do holerite do 13º: esconde o app inteiro e mostra
+     somente a área dedicada, sem interferir na impressão em lote da folha. */
+  body:has(.decimo13-print-active) > #root {
+    display: none !important;
+  }
+  .decimo13-print-area.decimo13-print-active {
+    display: block !important;
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 210mm;
+    z-index: 50;
+  }
 }
