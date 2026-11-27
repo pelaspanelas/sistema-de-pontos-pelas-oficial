@@ -84,9 +84,11 @@ function calcularMesesDecimo(
     if (ay === year && am > m) continue
 
     const diasNoMes = new Date(year, m, 0).getDate()
-    const inicioDia = ay === year && am === m ? ad : 1
+    const mesDaAdmissao = ay === year && am === m
+    const inicioDia = mesDaAdmissao ? ad : 1
     const diasTrabalhados = diasNoMes - inicioDia + 1
-    if (diasTrabalhados >= 15) meses.push(m)
+    // Conta o mês com 15 dias ou mais trabalhados, ou o mês da própria admissão
+    if (diasTrabalhados >= 15 || mesDaAdmissao) meses.push(m)
   }
 
   return { meses, semAdmissao: false }
