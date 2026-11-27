@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { Search, MoreHorizontal, Mail, Phone, MapPin, Plus } from 'lucide-react'
+import { Search, MoreHorizontal, Mail, Phone, Calendar, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent } from '@/components/ui/card'
@@ -48,6 +48,12 @@ export default function Colaboradores() {
   const fetchColaboradores = async () => {
     const { data } = await supabase.from('profiles').select('*').order('name')
     if (data) setColaboradores(data)
+  }
+
+  const formatarDataBr = (valor: string) => {
+    const [ano, mes, dia] = valor.split('-')
+    if (!ano || !mes || !dia) return valor
+    return `${dia}/${mes}/${ano}`
   }
 
   useEffect(() => {
@@ -287,8 +293,12 @@ export default function Colaboradores() {
                   <span>{colaborador.phone || 'N/I'}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <MapPin className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">{colaborador.city || 'N/I'}</span>
+                  <Calendar className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">
+                    {colaborador.admission_date
+                      ? `Admissão: ${formatarDataBr(colaborador.admission_date)}`
+                      : 'Admissão: —'}
+                  </span>
                 </div>
               </div>
             </CardContent>
