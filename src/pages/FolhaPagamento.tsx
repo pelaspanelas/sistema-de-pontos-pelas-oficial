@@ -51,7 +51,8 @@ import {
   RescisaoModal,
   ColaboradorRescisaoOption,
 } from '@/components/folha-pagamento/RescisaoModal'
-import { Banknote, Calculator } from 'lucide-react'
+import { Decimo13Modal, ColaboradorDecimoOption } from '@/components/folha-pagamento/Decimo13Modal'
+import { Banknote, Calculator, Gift } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -121,6 +122,7 @@ export default function FolhaPagamento() {
   >(null)
   const [valesModalOpen, setValesModalOpen] = useState(false)
   const [rescisaoModalOpen, setRescisaoModalOpen] = useState(false)
+  const [decimoSimModalOpen, setDecimoSimModalOpen] = useState(false)
   const [rawProfiles, setRawProfiles] = useState<any[]>([])
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -781,6 +783,15 @@ export default function FolhaPagamento() {
               Simular Rescisão
             </Button>
 
+            <Button
+              variant="outline"
+              onClick={() => setDecimoSimModalOpen(true)}
+              className="flex items-center gap-1.5"
+            >
+              <Gift className="w-4 h-4 text-amber-600" />
+              Simular 13º
+            </Button>
+
             {isManagerOrAdmin && (
               <Button
                 variant={isClosed ? 'secondary' : 'default'}
@@ -1189,6 +1200,13 @@ export default function FolhaPagamento() {
           isOpen={rescisaoModalOpen}
           onClose={() => setRescisaoModalOpen(false)}
           colaboradores={rawProfiles as ColaboradorRescisaoOption[]}
+        />
+
+        {/* Modal de Simulação de 13º (somente leitura) */}
+        <Decimo13Modal
+          isOpen={decimoSimModalOpen}
+          onClose={() => setDecimoSimModalOpen(false)}
+          colaboradores={rawProfiles as ColaboradorDecimoOption[]}
         />
 
         {loading ? (
