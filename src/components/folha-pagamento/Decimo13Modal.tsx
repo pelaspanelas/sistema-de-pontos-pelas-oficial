@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect, useRef } from 'react'
+import { useState, useMemo, useRef, useEffect } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -8,7 +8,6 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { Checkbox } from '@/components/ui/checkbox'
 import {
   Select,
   SelectContent,
@@ -16,16 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Card, CardContent } from '@/components/ui/card'
-import {
-  Gift,
-  AlertTriangle,
-  UserCheck,
-  Info,
-  Printer,
-  Calculator,
-  CalendarClock,
-} from 'lucide-react'
+import { Gift, AlertTriangle, UserCheck, Info, Printer, CalendarClock } from 'lucide-react'
 import {
   HoleriteDecimoPrint,
   HoleriteDecimoData,
@@ -46,14 +36,9 @@ interface Decimo13ModalProps {
   colaboradores: ColaboradorDecimoOption[]
 }
 
-type Parcela = 'ambas' | 'primeira' | 'segunda'
 type ModoCalculo = 'atual' | 'completar_ano'
 
-const PARCELAS: { id: Parcela; label: string }[] = [
-  { id: 'ambas', label: '1ª e 2ª parcelas' },
-  { id: 'primeira', label: 'Apenas 1ª parcela' },
-  { id: 'segunda', label: 'Apenas 2ª parcela' },
-]
+const TODOS_ID = '__todos__'
 
 const MESES_CURTOS = [
   'Jan',
@@ -70,8 +55,15 @@ const MESES_CURTOS = [
   'Dez',
 ]
 
+const MODOS: { id: ModoCalculo; label: string }[] = [
+  { id: 'atual', label: 'Cálculo atual' },
+  { id: 'completar_ano', label: 'Cálculo até completar o ano' },
+]
+
 const formatCurrency = (val: number) =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val || 0)
+
+const formatDateBR = (iso: string) => new Date(iso + 'T00:00:00').toLocaleDateString('pt-BR')
 
 /**
  * Meses (1 a 12) contados no 13º do ano de referência.
@@ -111,16 +103,39 @@ function calcularMesesDecimo(
   return { meses, semAdmissao: false }
 }
 
+interface SimulacaoColaborador {
+  colaborador: ColaboradorDecimoOption
+  salarioBase: number
+  meses: number[]
+  semAdmissao: boolean
+  valorAvo: number
+  valor13: number
+  valorParcela: number
+}
+
+function simularColaborador(
+  c: ColaboradorDecimoOption,
+  year: number,
+  today: Date,
+  modo: ModoCalculo,
+): SimulacaoColaborador {
+  const salarioBase = Number(c.base_salary) || 0
+  const { meses, semAdmissao } = calcularMesesDecimo(c.admission_date, year, today, modo)
+  const valorAvo = salarioBase / 12
+  const valor13 = valorAvo * meses.length
+  const valorParcela = valor13 / 2
+  return { colaborador: c, salarioBase, meses, semAdmissao, valorAvo, valor13, valorParcela }
+}
+
 export function Decimo13Modal({ isOpen, onClose, colaboradores }: Decimo13ModalProps) {
   const today = useMemo(() => new Date(), [])
   const currentYear = today.getFullYear()
   const years = Array.from({ length: 5 }, (_, i) => currentYear - i)
 
+  // '__todos__' = soma de todos os colaboradores que entram na folha
   const [selectedProfileId, setSelectedProfileId] = useState('')
   const [year, setYear] = useState(currentYear.toString())
-  const [parcela, setParcela] = useState<Parcela>('ambas')
   const [modo, setModo] = useState<ModoCalculo>('atual')
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
 
   // Mesma regra do "Entra na Folha?" usada pela folha e pelo simulador de rescisão
   const eligibleColaboradores = useMemo(() => {
@@ -129,109 +144,45 @@ export function Decimo13Modal({ isOpen, onClose, colaboradores }: Decimo13ModalP
       .sort((a, b) => a.name.localeCompare(b.name))
   }, [colaboradores])
 
-  // Mantém o colaborador individual sincronizado com a seleção múltipla
+  // Se o colaborador selecionado sai do filtro "Entra na Folha?", volta para vazio
   useEffect(() => {
-    setSelectedProfileId((prev) => {
-      if (selectedIds.size === 1) {
-        return Array.from(selectedIds)[0]
-      }
-      if (selectedIds.size === 0) return ''
-      return prev && selectedIds.has(prev) ? prev : ''
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedIds])
+    if (
+      selectedProfileId &&
+      selectedProfileId !== TODOS_ID &&
+      !eligibleColaboradores.some((c) => c.id === selectedProfileId)
+    ) {
+      setSelectedProfileId('')
+    }
+  }, [eligibleColaboradores, selectedProfileId])
+
+  const isTodos = selectedProfileId === TODOS_ID
 
   const selectedColaborador = useMemo(() => {
     return eligibleColaboradores.find((c) => c.id === selectedProfileId) || null
   }, [eligibleColaboradores, selectedProfileId])
 
+  // Simulação do colaborador individual selecionado
   const simulacao = useMemo(() => {
     if (!selectedColaborador) return null
+    return simularColaborador(selectedColaborador, Number(year), today, modo)
+  }, [selectedColaborador, year, modo, today])
 
-    const salarioBase = Number(selectedColaborador.base_salary) || 0
-    const { meses, semAdmissao } = calcularMesesDecimo(
-      selectedColaborador.admission_date,
-      Number(year),
-      today,
-      modo,
-    )
+  // Simulação de cada colaborador (usada no modo "Todos os colaboradores")
+  const simulacoesTodos = useMemo(() => {
+    return eligibleColaboradores.map((c) => simularColaborador(c, Number(year), today, modo))
+  }, [eligibleColaboradores, year, modo, today])
 
-    const valorAvo = salarioBase / 12
-    const valorTotal13 = valorAvo * meses.length
-    const valorParcela = valorTotal13 / 2
-
-    const mostraPrimeira = parcela === 'ambas' || parcela === 'primeira'
-    const mostraSegunda = parcela === 'ambas' || parcela === 'segunda'
-    const total = (mostraPrimeira ? valorParcela : 0) + (mostraSegunda ? valorParcela : 0)
-
-    return {
-      salarioBase,
-      meses,
-      semAdmissao,
-      valorAvo,
-      valorParcela,
-      mostraPrimeira,
-      mostraSegunda,
-      total,
-    }
-  }, [selectedColaborador, year, parcela, modo, today])
-
-  // Simulação para cada colaborador da seleção múltipla
-  const simulacoesSelecao = useMemo(() => {
-    return Array.from(selectedIds)
-      .map((id) => eligibleColaboradores.find((c) => c.id === id))
-      .filter((c): c is ColaboradorDecimoOption => !!c)
-      .map((c) => {
-        const salarioBase = Number(c.base_salary) || 0
-        const { meses, semAdmissao } = calcularMesesDecimo(
-          c.admission_date,
-          Number(year),
-          today,
-          modo,
-        )
-        const valorAvo = salarioBase / 12
-        const valorTotal13 = valorAvo * meses.length
-        const valorParcela = valorTotal13 / 2
-        const valorPrimeira = parcela === 'segunda' ? 0 : valorParcela
-        const valorSegunda = parcela === 'primeira' ? 0 : valorParcela
-        return {
-          colaborador: c,
-          salarioBase,
-          meses,
-          semAdmissao,
-          valorAvo,
-          valorPrimeira,
-          valorSegunda,
-        }
-      })
-  }, [selectedIds, eligibleColaboradores, year, modo, parcela, today])
-
-  const totaisSelecao = useMemo(() => {
-    return simulacoesSelecao.reduce(
+  const totaisTodos = useMemo(() => {
+    return simulacoesTodos.reduce(
       (acc, s) => ({
-        primeira: acc.primeira + s.valorPrimeira,
-        segunda: acc.segunda + s.valorSegunda,
-        total: acc.total + s.valorPrimeira + s.valorSegunda,
+        valor13: acc.valor13 + s.valor13,
+        primeira: acc.primeira + s.valorParcela,
+        segunda: acc.segunda + s.valorParcela,
+        total: acc.total + s.valor13,
       }),
-      { primeira: 0, segunda: 0, total: 0 },
+      { valor13: 0, primeira: 0, segunda: 0, total: 0 },
     )
-  }, [simulacoesSelecao])
-
-  const toggleColaborador = (id: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
-
-  const toggleTodos = () => {
-    setSelectedIds((prev) => {
-      if (prev.size === eligibleColaboradores.length) return new Set()
-      return new Set(eligibleColaboradores.map((c) => c.id))
-    })
-  }
+  }, [simulacoesTodos])
 
   // ===== Holerite do 13º (somente geração/visualização e impressão) =====
   const [holeriteOpen, setHoleriteOpen] = useState(false)
@@ -258,8 +209,8 @@ export function Decimo13Modal({ isOpen, onClose, colaboradores }: Decimo13ModalP
       semAdmissao: simulacao.semAdmissao,
       salarioBase: simulacao.salarioBase,
       valorAvo: simulacao.valorAvo,
-      valorPrimeira: simulacao.mostraPrimeira ? simulacao.valorParcela : 0,
-      valorSegunda: simulacao.mostraSegunda ? simulacao.valorParcela : 0,
+      valorPrimeira: simulacao.valorParcela,
+      valorSegunda: simulacao.valorParcela,
     }
   }, [simulacao, selectedColaborador, year])
 
@@ -275,6 +226,24 @@ export function Decimo13Modal({ isOpen, onClose, colaboradores }: Decimo13ModalP
       printAreaRef.current?.classList.remove('decimo13-print-active')
     }, 500)
   }
+
+  const modoLabel = MODOS.find((m) => m.id === modo)?.label || ''
+  const podeGerarHolerite = !!simulacao
+
+  const semAdmissaoAtiva = isTodos
+    ? simulacoesTodos.some((s) => s.semAdmissao)
+    : !!simulacao?.semAdmissao
+
+  const renderValorCard = (label: string, valor: string, destaque = false) => (
+    <div
+      className={`p-3 rounded border text-center ${
+        destaque ? 'bg-primary/5 border-primary/30' : 'bg-muted/40'
+      }`}
+    >
+      <span className="text-[11px] text-muted-foreground block">{label}</span>
+      <strong className={`text-sm ${destaque ? 'text-primary' : ''}`}>{valor}</strong>
+    </div>
+  )
 
   return (
     <>
@@ -304,23 +273,20 @@ export function Decimo13Modal({ isOpen, onClose, colaboradores }: Decimo13ModalP
             </div>
           </div>
 
-          {/* Parâmetros da Simulação */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-4 bg-muted/40 rounded-lg border">
+          {/* Parâmetros: colaborador, ano e modo de cálculo */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="space-y-1">
               <Label htmlFor="decimo13-colaborador" className="text-xs">
                 Colaborador
               </Label>
-              <Select
-                value={selectedProfileId}
-                onValueChange={(v) => {
-                  setSelectedProfileId(v)
-                  setSelectedIds(new Set([v]))
-                }}
-              >
+              <Select value={selectedProfileId} onValueChange={(v) => setSelectedProfileId(v)}>
                 <SelectTrigger id="decimo13-colaborador">
                   <SelectValue placeholder="Selecione o colaborador" />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value={TODOS_ID}>
+                    Todos os colaboradores ({eligibleColaboradores.length})
+                  </SelectItem>
                   {eligibleColaboradores.map((c) => (
                     <SelectItem key={c.id} value={c.id}>
                       {c.name}
@@ -349,105 +315,72 @@ export function Decimo13Modal({ isOpen, onClose, colaboradores }: Decimo13ModalP
             </div>
 
             <div className="space-y-1">
-              <Label htmlFor="decimo13-parcela" className="text-xs">
-                Parcelas a simular
+              <Label htmlFor="decimo13-modo" className="text-xs">
+                Modo de cálculo
               </Label>
-              <Select value={parcela} onValueChange={(v) => setParcela(v as Parcela)}>
-                <SelectTrigger id="decimo13-parcela">
+              <Select value={modo} onValueChange={(v) => setModo(v as ModoCalculo)}>
+                <SelectTrigger id="decimo13-modo">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {PARCELAS.map((p) => (
-                    <SelectItem key={p.id} value={p.id}>
-                      {p.label}
+                  {MODOS.map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {m.label}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              {modo === 'completar_ano' && (
+                <span className="text-[11px] text-muted-foreground block">
+                  1ª parcela dia 30/11 e 2ª parcela dia 20/12.
+                </span>
+              )}
             </div>
-
-            {/* Modo de cálculo: atual x até completar o ano */}
-            <fieldset className="md:col-span-3 space-y-2 pt-2 border-t">
-              <legend className="text-xs font-medium">Modo de cálculo</legend>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                <label
-                  htmlFor="decimo13-modo-atual"
-                  className="flex items-start gap-2 p-3 rounded-md border cursor-pointer hover:bg-muted/60 has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/5"
-                >
-                  <Checkbox
-                    id="decimo13-modo-atual"
-                    checked={modo === 'atual'}
-                    onCheckedChange={(checked) => checked && setModo('atual')}
-                    className="mt-0.5"
-                  />
-                  <div>
-                    <span className="text-sm font-medium block">Cálculo atual</span>
-                    <span className="text-xs text-muted-foreground">
-                      Considera os meses trabalhados até o mês corrente (ex.: estamos no mês 11 →
-                      11/12).
-                    </span>
-                  </div>
-                </label>
-                <label
-                  htmlFor="decimo13-modo-completar"
-                  className="flex items-start gap-2 p-3 rounded-md border cursor-pointer hover:bg-muted/60 has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/5"
-                >
-                  <Checkbox
-                    id="decimo13-modo-completar"
-                    checked={modo === 'completar_ano'}
-                    onCheckedChange={(checked) => checked && setModo('completar_ano')}
-                    className="mt-0.5"
-                  />
-                  <div>
-                    <span className="text-sm font-medium block">Cálculo até completar o ano</span>
-                    <span className="text-xs text-muted-foreground">
-                      Considera os meses até DEZEMBRO (ex.: admitido em outubro → 3 meses). 1ª
-                      parcela dia 30/11 e 2ª parcela dia 20/12.
-                    </span>
-                  </div>
-                </label>
-              </div>
-            </fieldset>
-
-            {selectedColaborador && (
-              <div className="md:col-span-3 flex flex-wrap items-center gap-4 pt-2 border-t text-xs text-muted-foreground">
-                <span>
-                  Admissão:{' '}
-                  <strong className="text-foreground">
-                    {selectedColaborador.admission_date
-                      ? new Date(
-                          selectedColaborador.admission_date + 'T00:00:00',
-                        ).toLocaleDateString('pt-BR')
-                      : 'Não cadastrada'}
-                  </strong>
-                </span>
-                <span>
-                  Salário Base:{' '}
-                  <strong className="text-foreground">
-                    {formatCurrency(selectedColaborador.base_salary || 0)}
-                  </strong>
-                </span>
-                <span>
-                  Cargo:{' '}
-                  <strong className="text-foreground">{selectedColaborador.role || 'Geral'}</strong>
-                </span>
-              </div>
-            )}
           </div>
 
           {/* Resultados */}
           <div className="flex-1 overflow-auto border rounded-lg p-4 space-y-4">
-            {!selectedColaborador || !simulacao ? (
+            {!selectedProfileId ? (
               <div className="flex flex-col items-center justify-center p-10 text-muted-foreground text-center">
                 <UserCheck className="h-10 w-10 opacity-30 mb-2" />
                 <p className="text-sm font-medium">
                   Selecione um colaborador acima para simular o 13º.
                 </p>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Serão calculados os meses trabalhados, a 1ª e a 2ª parcela.
+                  Ou escolha "Todos os colaboradores" para ver o total somado.
                 </p>
               </div>
-            ) : (
+            ) : isTodos ? (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    Total de todos os colaboradores ({simulacoesTodos.length})
+                  </h4>
+                  <span className="text-xs bg-muted/60 border rounded px-2 py-1">
+                    Cálculo: <strong>{modoLabel}</strong>
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                  {renderValorCard('13º proporcional total', formatCurrency(totaisTodos.valor13))}
+                  {renderValorCard(
+                    modo === 'completar_ano' ? 'Total 1ª parcela (30/11)' : 'Total 1ª parcela',
+                    formatCurrency(totaisTodos.primeira),
+                  )}
+                  {renderValorCard(
+                    modo === 'completar_ano' ? 'Total 2ª parcela (20/12)' : 'Total 2ª parcela',
+                    formatCurrency(totaisTodos.segunda),
+                  )}
+                  {renderValorCard('Valor total', formatCurrency(totaisTodos.total), true)}
+                </div>
+
+                <p className="text-xs text-muted-foreground">
+                  Soma do 13º simulado de {simulacoesTodos.length} colaborador(es) que entram na
+                  folha. Selecione um colaborador específico acima para ver os dados individuais e
+                  gerar o holerite.
+                </p>
+              </div>
+            ) : simulacao ? (
               <div className="space-y-4">
                 {simulacao.semAdmissao && (
                   <div className="flex items-start gap-2 p-2.5 text-xs bg-muted/60 border rounded-md text-muted-foreground">
@@ -458,181 +391,111 @@ export function Decimo13Modal({ isOpen, onClose, colaboradores }: Decimo13ModalP
                   </div>
                 )}
 
+                {/* Dados do colaborador e do cálculo */}
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-                  <div className="bg-muted/40 p-2.5 rounded border text-center">
+                  <div className="bg-muted/40 p-3 rounded border text-center">
+                    <span className="text-[11px] text-muted-foreground block">Modo de cálculo</span>
+                    <strong className="text-sm">{modoLabel}</strong>
+                    <span className="text-[10px] text-muted-foreground block mt-0.5">
+                      {modo === 'completar_ano'
+                        ? '1ª parcela 30/11 · 2ª parcela 20/12'
+                        : `Contando até ${MESES_CURTOS[currentYear === Number(year) ? today.getMonth() : 11]}`}
+                    </span>
+                  </div>
+                  <div className="bg-muted/40 p-3 rounded border text-center">
+                    <span className="text-[11px] text-muted-foreground block">Admissão</span>
+                    <strong className="text-sm">
+                      {simulacao.colaborador.admission_date
+                        ? formatDateBR(simulacao.colaborador.admission_date)
+                        : 'Não cadastrada'}
+                    </strong>
+                  </div>
+                  <div className="bg-muted/40 p-3 rounded border text-center">
+                    <span className="text-[11px] text-muted-foreground block">Salário base</span>
+                    <strong className="text-sm">{formatCurrency(simulacao.salarioBase)}</strong>
+                  </div>
+                  <div className="bg-muted/40 p-3 rounded border text-center">
+                    <span className="text-[11px] text-muted-foreground block">Cargo</span>
+                    <strong
+                      className="text-sm truncate block"
+                      title={simulacao.colaborador.role || ''}
+                    >
+                      {simulacao.colaborador.role || 'Geral'}
+                    </strong>
+                  </div>
+                  <div className="bg-muted/40 p-3 rounded border text-center">
                     <span className="text-[11px] text-muted-foreground block">
                       Meses trabalhados
                     </span>
-                    <strong className="text-sm">{simulacao.meses.length}/12</strong>
+                    <strong className="text-sm">
+                      {simulacao.meses.length}/12{' '}
+                      <span className="text-[10px] text-muted-foreground font-normal">
+                        (
+                        {simulacao.meses.length > 0
+                          ? simulacao.meses.map((m) => MESES_CURTOS[m - 1]).join(', ')
+                          : 'nenhum mês contado'}
+                        )
+                      </span>
+                    </strong>
                   </div>
-                  <div className="bg-muted/40 p-2.5 rounded border text-center">
+                  <div className="bg-muted/40 p-3 rounded border text-center">
                     <span className="text-[11px] text-muted-foreground block">
-                      Avo mensal (÷ 12)
+                      Avo mensal (salário ÷ 12)
                     </span>
                     <strong className="text-sm">{formatCurrency(simulacao.valorAvo)}</strong>
                   </div>
-                  <div className="bg-muted/40 p-2.5 rounded border text-center">
-                    <span className="text-[11px] text-muted-foreground block">
-                      13º proporcional
+                </div>
+
+                {/* Valores do 13º */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                  {renderValorCard(
+                    '13º proporcional (avo × meses)',
+                    formatCurrency(simulacao.valor13),
+                  )}
+                  {renderValorCard(
+                    modo === 'completar_ano' ? 'Total 1ª parcela (30/11)' : 'Total 1ª parcela',
+                    formatCurrency(simulacao.valorParcela),
+                  )}
+                  {renderValorCard(
+                    modo === 'completar_ano' ? 'Total 2ª parcela (20/12)' : 'Total 2ª parcela',
+                    formatCurrency(simulacao.valorParcela),
+                  )}
+                </div>
+
+                <div className="bg-primary/5 border border-primary/30 rounded-lg p-4 flex items-center justify-between">
+                  <div>
+                    <span className="text-xs font-medium uppercase text-muted-foreground block">
+                      Valor total do 13º
                     </span>
-                    <strong className="text-sm">
-                      {formatCurrency(simulacao.valorAvo * simulacao.meses.length)}
-                    </strong>
+                    <span className="text-xs text-muted-foreground">
+                      1ª + 2ª parcelas, sem descontos
+                    </span>
+                  </div>
+                  <div className="text-2xl font-bold text-primary">
+                    {formatCurrency(simulacao.valor13)}
                   </div>
                 </div>
-
-                <div className="space-y-2">
-                  <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Meses contados (com 15 dias ou mais de trabalho)
-                  </h4>
-                  <p className="text-sm">
-                    {simulacao.meses.length > 0
-                      ? simulacao.meses.map((m) => MESES_CURTOS[m - 1]).join(', ')
-                      : 'Nenhum mês contado no período.'}
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Detalhamento do 13º
-                  </h4>
-                  <div className="divide-y border rounded-lg bg-card">
-                    {simulacao.mostraPrimeira && (
-                      <div className="flex items-center justify-between p-3 text-sm">
-                        <div>
-                          <div className="font-medium">
-                            1ª Parcela {modo === 'completar_ano' && '(30/11)'}
-                          </div>
-                          <div className="text-xs text-muted-foreground">
-                            (Salário ÷ 12 × {simulacao.meses.length} meses) ÷ 2, sem descontos
-                            {modo === 'completar_ano' && ' — pagamento dia 30/11'}
-                          </div>
-                        </div>
-                        <span className="font-semibold">
-                          {formatCurrency(simulacao.valorParcela)}
-                        </span>
-                      </div>
-                    )}
-                    {simulacao.mostraSegunda && (
-                      <div className="flex items-center justify-between p-3 text-sm">
-                        <div>
-                          <div className="font-medium">
-                            2ª Parcela {modo === 'completar_ano' && '(20/12)'}
-                          </div>
-                          <div className="text-xs text-muted-foreground">
-                            (Salário ÷ 12 × {simulacao.meses.length} meses) ÷ 2, sem INSS/IR
-                            {modo === 'completar_ano' && ' — pagamento dia 20/12'}
-                          </div>
-                        </div>
-                        <span className="font-semibold">
-                          {formatCurrency(simulacao.valorParcela)}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <Card className="bg-primary/5 border-primary/30">
-                  <CardContent className="p-4 flex items-center justify-between">
-                    <div>
-                      <span className="text-xs font-medium uppercase text-muted-foreground block">
-                        Total do 13º simulado
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        Soma das parcelas selecionadas acima
-                      </span>
-                    </div>
-                    <div className="text-2xl font-bold text-primary">
-                      {formatCurrency(simulacao.total)}
-                    </div>
-                  </CardContent>
-                </Card>
               </div>
+            ) : null}
+
+            {semAdmissaoAtiva && isTodos && (
+              <p className="text-xs text-muted-foreground">
+                Alguns colaboradores estão sem data de admissão cadastrada: para eles o cálculo
+                considera o ano inteiro (12 meses).
+              </p>
             )}
-
-            {/* Seleção de todos os colaboradores + total geral */}
-            <div className="border rounded-lg p-4 space-y-3 bg-card">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Checkbox
-                    id="decimo13-selecionar-todos"
-                    checked={
-                      eligibleColaboradores.length > 0 &&
-                      selectedIds.size === eligibleColaboradores.length
-                    }
-                    onCheckedChange={toggleTodos}
-                  />
-                  <Label
-                    htmlFor="decimo13-selecionar-todos"
-                    className="text-sm font-medium cursor-pointer"
-                  >
-                    Selecionar todos os colaboradores ({eligibleColaboradores.length})
-                  </Label>
-                </div>
-                <span className="text-xs text-muted-foreground">
-                  {selectedIds.size} selecionado(s)
-                </span>
-              </div>
-
-              {eligibleColaboradores.length > 0 && (
-                <div className="max-h-40 overflow-auto border rounded-md divide-y">
-                  {eligibleColaboradores.map((c) => (
-                    <label
-                      key={c.id}
-                      className="flex items-center gap-2 px-3 py-2 text-sm cursor-pointer hover:bg-muted/50"
-                    >
-                      <Checkbox
-                        checked={selectedIds.has(c.id)}
-                        onCheckedChange={() => toggleColaborador(c.id)}
-                        aria-label={`Selecionar ${c.name}`}
-                      />
-                      <span className="flex-1 truncate">{c.name}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {formatCurrency(Number(c.base_salary) || 0)}
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              )}
-
-              <div className="grid grid-cols-3 gap-2">
-                <div className="bg-muted/40 p-2.5 rounded border text-center">
-                  <span className="text-[11px] text-muted-foreground block">
-                    Total 1ª parcela (30/11)
-                  </span>
-                  <strong className="text-sm">{formatCurrency(totaisSelecao.primeira)}</strong>
-                </div>
-                <div className="bg-muted/40 p-2.5 rounded border text-center">
-                  <span className="text-[11px] text-muted-foreground block">
-                    Total 2ª parcela (20/12)
-                  </span>
-                  <strong className="text-sm">{formatCurrency(totaisSelecao.segunda)}</strong>
-                </div>
-                <div className="bg-primary/5 border-primary/30 p-2.5 rounded border text-center">
-                  <span className="text-[11px] text-muted-foreground block">Valor total geral</span>
-                  <strong className="text-sm text-primary">
-                    {formatCurrency(totaisSelecao.total)}
-                  </strong>
-                  <span className="text-[10px] text-muted-foreground block">
-                    {simulacoesSelecao.length} colab. na soma
-                  </span>
-                </div>
-              </div>
-              {selectedIds.size === 0 && (
-                <p className="text-xs text-muted-foreground">
-                  Marque colaboradores na lista acima (ou "Selecionar todos") para somar o 13º da
-                  seleção.
-                </p>
-              )}
-            </div>
           </div>
 
           <div className="flex justify-end pt-3 border-t gap-2">
             <Button
               variant="outline"
               onClick={handleGerarHolerite}
-              disabled={!simulacao}
-              title="Gera um holerite do 13º (somente visualização, sem gravar)"
+              disabled={!podeGerarHolerite}
+              title={
+                podeGerarHolerite
+                  ? 'Gera um holerite do 13º (somente visualização, sem gravar)'
+                  : 'Selecione um colaborador específico para gerar o holerite'
+              }
             >
               <Printer className="w-4 h-4 mr-2" />
               Gerar Holerite do 13º

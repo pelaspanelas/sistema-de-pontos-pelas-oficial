@@ -802,7 +802,7 @@ Deno.serve(async (req: Request) => {
           updateData.saida = horarioAtual
           novaSaida = horarioAtual
         }
- 
+
         // Se for saída ou estiver preenchendo o ciclo, recalcula horas
         const horas = calcularHorasTrabalhadas(
           novaEntrada,
@@ -835,13 +835,10 @@ Deno.serve(async (req: Request) => {
         responseBody.horas_trabalhadas = formatarHorasTrabalhadas(horasDiaCalculadas)
       }
 
-      return new Response(
-        JSON.stringify(responseBody),
-        {
-          status: 200,
-          headers: { 'Content-Type': 'application/json', ...corsHeaders },
-        },
-      )
+      return new Response(JSON.stringify(responseBody), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', ...corsHeaders },
+      })
     }
 
     return new Response(
