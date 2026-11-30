@@ -101,6 +101,14 @@ function calcularHorasTrabalhadas(
   return Number((totalMinutos / 60).toFixed(4))
 }
 
+// Formata horas decimais (ex: 8.25) como "8h 15min" (ou "8h" quando não há minutos)
+function formatarHorasTrabalhadas(horas: number): string {
+  const totalMinutos = Math.max(0, Math.round(horas * 60))
+  const h = Math.floor(totalMinutos / 60)
+  const m = totalMinutos % 60
+  return m > 0 ? `${h}h ${m}min` : `${h}h`
+}
+
 // Converte base64 (dataUrl ou raw) para Uint8Array
 function base64ToUint8Array(base64Data: string): {
   bytes: Uint8Array
@@ -696,6 +704,9 @@ Deno.serve(async (req: Request) => {
       }
 
       // 7. Atualização / Inserção em pontos_diarios e tratamento de almoço automático
+      // Horas calculadas do dia (com desconto de almoço), usadas na resposta do tipo "Saída"
+      let horasDiaCalculadas: number | null = null
+
       if (!pontoDiario) {
         // Criando o registro diário na entrada
         let saidaAlmocoVal: string | null = null
@@ -791,7 +802,7 @@ Deno.serve(async (req: Request) => {
           updateData.saida = horarioAtual
           novaSaida = horarioAtual
         }
-
+ 
         // Se for saída ou estiver preenchendo o ciclo, recalcula horas
         const horas = calcularHorasTrabalhadas(
           novaEntrada,
@@ -800,6 +811,7 @@ Deno.serve(async (req: Request) => {
           novaSaida,
         )
         updateData.horas_calculadas = horas
+        horasDiaCalculadas = horas
 
         const { error: updateDiarioError } = await supabase
           .from('pontos_diarios')
@@ -811,13 +823,20 @@ Deno.serve(async (req: Request) => {
         }
       }
 
+      const responseBody: Record<string, unknown> = {
+        nome_colaborador: profile.name,
+        tipo_ponto_registrado: tipoPontoDescricao,
+        horario: horarioAtual,
+        mensagem: `${tipoPontoDescricao} registrada com sucesso às ${horarioAtual}!`,
+      }
+
+      // Saída final do dia: inclui as horas trabalhadas já calculadas (com desconto de almoço)
+      if (tipoPonto === 'saída' && horasDiaCalculadas !== null) {
+        responseBody.horas_trabalhadas = formatarHorasTrabalhadas(horasDiaCalculadas)
+      }
+
       return new Response(
-        JSON.stringify({
-          nome_colaborador: profile.name,
-          tipo_ponto_registrado: tipoPontoDescricao,
-          horario: horarioAtual,
-          mensagem: `${tipoPontoDescricao} registrada com sucesso às ${horarioAtual}!`,
-        }),
+        JSON.stringify(responseBody),
         {
           status: 200,
           headers: { 'Content-Type': 'application/json', ...corsHeaders },
