@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect } from 'react'
+import { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import {
   Dialog,
   DialogContent,
@@ -20,7 +20,7 @@ import {
   HoleriteDecimoPrint,
   HoleriteDecimoData,
 } from '@/components/folha-pagamento/HoleriteDecimo'
-import { LancamentosDecimo } from '@/components/folha-pagamento/LancamentosDecimo'
+import { LancamentosDecimo, LancamentoDecimo } from '@/components/folha-pagamento/LancamentosDecimo'
 
 export interface ColaboradorDecimoOption {
   id: string
@@ -189,6 +189,13 @@ export function Decimo13Modal({ isOpen, onClose, colaboradores }: Decimo13ModalP
   const [holeriteOpen, setHoleriteOpen] = useState(false)
   const printAreaRef = useRef<HTMLDivElement>(null)
 
+  // Lançamentos do 13º do colaborador selecionado (mesmo dado da tabela interna),
+  // replicados no holerite impresso como proventos/descontos.
+  const [lancamentosHolerite, setLancamentosHolerite] = useState<LancamentoDecimo[]>([])
+  const handleLancamentosChange = useCallback((lista: LancamentoDecimo[]) => {
+    setLancamentosHolerite(lista)
+  }, [])
+
   // Logo da empresa salvo pela própria folha (mesma chave usada no holerite mensal)
   const companyLogoUrl = useMemo(() => {
     try {
@@ -214,6 +221,17 @@ export function Decimo13Modal({ isOpen, onClose, colaboradores }: Decimo13ModalP
       valorSegunda: simulacao.valorParcela,
     }
   }, [simulacao, selectedColaborador, year])
+
+  const totalDescontosHolerite = lancamentosHolerite
+    .filter((l) => l.categoria === 'debito')
+    .reduce((acc, l) => acc + Number(l.valor), 0)
+  const totalCreditosHolerite = lancamentosHolerite
+    .filter((l) => l.categoria === 'credito')
+    .reduce((acc, l) => acc + Number(l.valor), 0)
+  const valorFinalHolerite =
+    (holeriteData ? holeriteData.valorPrimeira + holeriteData.valorSegunda : 0) -
+    totalDescontosHolerite +
+    totalCreditosHolerite
 
   const handleGerarHolerite = () => {
     if (!holeriteData) return
@@ -486,6 +504,7 @@ export function Decimo13Modal({ isOpen, onClose, colaboradores }: Decimo13ModalP
                 profileId={selectedProfileId}
                 ano={Number(year)}
                 valor13={isTodos ? totaisTodos.valor13 : (simulacao?.valor13 ?? 0)}
+                onDataChange={handleLancamentosChange}
               />
             )}
 
@@ -538,7 +557,12 @@ export function Decimo13Modal({ isOpen, onClose, colaboradores }: Decimo13ModalP
 
           <div className="flex-1 overflow-auto border rounded-lg bg-muted/30 p-4">
             {holeriteData && (
-              <HoleriteDecimoPrint data={holeriteData} companyLogoUrl={companyLogoUrl} />
+              <HoleriteDecimoPrint
+                data={holeriteData}
+                companyLogoUrl={companyLogoUrl}
+                lancamentos={lancamentosHolerite}
+                valorFinal={valorFinalHolerite}
+              />
             )}
           </div>
 
@@ -557,7 +581,12 @@ export function Decimo13Modal({ isOpen, onClose, colaboradores }: Decimo13ModalP
       {/* Área de impressão do holerite do 13º (fora do Dialog, visível só na impressão) */}
       <div ref={printAreaRef} className="decimo13-print-area hidden print:hidden">
         {holeriteData && (
-          <HoleriteDecimoPrint data={holeriteData} companyLogoUrl={companyLogoUrl} />
+          <HoleriteDecimoPrint
+            data={holeriteData}
+            companyLogoUrl={companyLogoUrl}
+            lancamentos={lancamentosHolerite}
+            valorFinal={valorFinalHolerite}
+          />
         )}
       </div>
     </>

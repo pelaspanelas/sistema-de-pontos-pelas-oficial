@@ -41,7 +41,7 @@ export const ORIGEM_LANCAMENTO_DECIMO = 'decimo13'
 
 const TODOS_ID = '__todos__'
 
-interface Lancamento {
+export interface LancamentoDecimo {
   id: string
   tipo: string
   categoria: 'credito' | 'debito'
@@ -55,18 +55,25 @@ interface LancamentosDecimoProps {
   ano: number
   /** 13º proporcional simulado, para o "Valor final" */
   valor13: number
+  /** Notifica o pai (Simulador/Holerite do 13º) sempre que a lista mudar */
+  onDataChange?: (lancamentos: LancamentoDecimo[]) => void
 }
 
 const formatCurrency = (val: number) =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val || 0)
 
-export function LancamentosDecimo({ profileId, ano, valor13 }: LancamentosDecimoProps) {
+export function LancamentosDecimo({
+  profileId,
+  ano,
+  valor13,
+  onDataChange,
+}: LancamentosDecimoProps) {
   const { user } = useAuth()
   const { toast } = useToast()
 
   const ativo = !!profileId && profileId !== TODOS_ID
 
-  const [lancamentos, setLancamentos] = useState<Lancamento[]>([])
+  const [lancamentos, setLancamentos] = useState<LancamentoDecimo[]>([])
   const [loading, setLoading] = useState(false)
   const [competenciaFechada, setCompetenciaFechada] = useState(false)
 
@@ -82,6 +89,7 @@ export function LancamentosDecimo({ profileId, ano, valor13 }: LancamentosDecimo
 
   useEffect(() => {
     setLancamentos([])
+    onDataChange?.([])
     if (!ativo) return
     fetchData()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -109,7 +117,8 @@ export function LancamentosDecimo({ profileId, ano, valor13 }: LancamentosDecimo
         .eq('origem', ORIGEM_LANCAMENTO_DECIMO)
         .order('created_at', { ascending: false })
       if (error) throw error
-      setLancamentos((data as Lancamento[]) || [])
+      setLancamentos((data as LancamentoDecimo[]) || [])
+      onDataChange?.((data as LancamentoDecimo[]) || [])
     } catch {
       toast({
         title: 'Erro',
@@ -133,7 +142,7 @@ export function LancamentosDecimo({ profileId, ano, valor13 }: LancamentosDecimo
     setIsFormOpen(true)
   }
 
-  function abrirEdicao(l: Lancamento) {
+  function abrirEdicao(l: LancamentoDecimo) {
     if (competenciaFechada)
       return toast({
         title: 'Mês fechado',

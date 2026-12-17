@@ -1,3 +1,5 @@
+import { LancamentoDecimo } from '@/components/folha-pagamento/LancamentosDecimo'
+
 export interface HoleriteDecimoData {
   nome: string
   cargo: string
@@ -15,6 +17,14 @@ export interface HoleriteDecimoData {
 interface HoleriteDecimoPrintProps {
   data: HoleriteDecimoData
   companyLogoUrl?: string | null
+  /**
+   * Lançamentos do 13º do colaborador (mesmos dados da tabela interna do
+   * simulador). Créditos entram como proventos, débitos como descontos.
+   * Sem lançamentos, o demonstrativo fica exatamente como antes.
+   */
+  lancamentos?: LancamentoDecimo[]
+  /** 13º − descontos + créditos, coerente com o rodapé do simulador */
+  valorFinal?: number
 }
 
 const MESES = [
@@ -35,8 +45,15 @@ const MESES = [
 const formatCurrency = (val: number) =>
   new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val || 0)
 
-export function HoleriteDecimoPrint({ data, companyLogoUrl }: HoleriteDecimoPrintProps) {
+export function HoleriteDecimoPrint({
+  data,
+  companyLogoUrl,
+  lancamentos = [],
+  valorFinal,
+}: HoleriteDecimoPrintProps) {
   const total = data.valorPrimeira + data.valorSegunda
+  const temLancamentos = lancamentos.length > 0
+  const valorFinalReceber = valorFinal ?? total
 
   return (
     <div
@@ -128,7 +145,30 @@ export function HoleriteDecimoPrint({ data, companyLogoUrl }: HoleriteDecimoPrin
             </td>
             <td className="py-0.5 px-2 text-right"></td>
           </tr>
-          {Array.from({ length: Math.max(0, 6 - 4) }).map((_, i) => (
+          {temLancamentos &&
+            lancamentos.map((l, i) => (
+              <tr key={l.id}>
+                <td className="border-r border-black py-0.5 px-2">{String(940 + i)}</td>
+                <td className="border-r border-black py-0.5 px-2">
+                  <span
+                    className={`inline-block w-1.5 h-1.5 rounded-full mr-1.5 align-middle ${
+                      l.categoria === 'credito' ? 'bg-emerald-600' : 'bg-rose-600'
+                    }`}
+                  ></span>
+                  {l.descricao}
+                </td>
+                {/* Crédito soma nos proventos; débito aparece como valor negativo */}
+                <td className="border-r border-black py-0.5 px-2 text-right">
+                  {l.categoria === 'credito'
+                    ? formatCurrency(l.valor)
+                    : `-${formatCurrency(l.valor)}`}
+                </td>
+                <td className="py-0.5 px-2 text-right"></td>
+              </tr>
+            ))}
+          {Array.from({
+            length: Math.max(0, 6 - 4 - (temLancamentos ? lancamentos.length : 0)),
+          }).map((_, i) => (
             <tr key={`empty-${i}`}>
               <td className="border-r border-black py-0.5 px-2 h-4"></td>
               <td className="border-r border-black py-0.5 px-2"></td>
@@ -175,9 +215,23 @@ export function HoleriteDecimoPrint({ data, companyLogoUrl }: HoleriteDecimoPrin
               </p>
             </div>
           </div>
+          {temLancamentos && (
+            <div className="p-2 flex justify-between items-center text-[10px] border-b border-black">
+              <p className="font-semibold">Total de Descontos:</p>
+              <p className="font-bold text-right">
+                {formatCurrency(
+                  lancamentos
+                    .filter((l) => l.categoria === 'debito')
+                    .reduce((acc, l) => acc + Number(l.valor), 0),
+                )}
+              </p>
+            </div>
+          )}
           <div className="p-2 flex justify-between items-center bg-gray-50">
-            <p className="font-bold text-[10px]">Total do 13º:</p>
-            <p className="font-bold text-sm">{formatCurrency(total)}</p>
+            <p className="font-bold text-[10px]">
+              {temLancamentos ? 'Valor Final a Receber:' : 'Total do 13º:'}
+            </p>
+            <p className="font-bold text-sm">{formatCurrency(valorFinalReceber)}</p>
           </div>
         </div>
       </div>
