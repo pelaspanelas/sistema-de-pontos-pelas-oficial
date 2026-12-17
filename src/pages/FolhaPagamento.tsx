@@ -68,6 +68,7 @@ interface Launch {
   categoria: 'credito' | 'debito'
   valor: number
   tipo: string
+  origem?: string
 }
 
 interface PayrollItem {
@@ -182,7 +183,7 @@ export default function FolhaPagamento() {
           .lte('data', endDate),
         supabase
           .from('lancamentos_folha')
-          .select('id, profile_id, categoria, valor, descricao, tipo')
+          .select('id, profile_id, categoria, valor, descricao, tipo, origem')
           .eq('mes', Number(month))
           .eq('ano', Number(year)),
         supabase
@@ -207,6 +208,10 @@ export default function FolhaPagamento() {
 
       const launchesByProfile: Record<string, Launch[]> = {}
       launches?.forEach((l) => {
+        // Lançamentos de origem 'decimo13' (criados no Simulador de 13º) aparecem
+        // na lista de lançamentos manuais da folha, mas NÃO entram nos totais do
+        // salário mensal — o 13º é pago separadamente (ver Decimo13Modal).
+        if ((l as any).origem === 'decimo13') return
         if (!launchesByProfile[l.profile_id]) launchesByProfile[l.profile_id] = []
         launchesByProfile[l.profile_id].push({
           id: l.id,
@@ -214,6 +219,7 @@ export default function FolhaPagamento() {
           categoria: l.categoria as 'credito' | 'debito',
           valor: Number(l.valor) || 0,
           tipo: l.tipo || '',
+          origem: (l as any).origem,
         })
       })
 

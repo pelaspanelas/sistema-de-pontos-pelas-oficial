@@ -78,6 +78,7 @@ interface Launch {
   categoria: 'credito' | 'debito'
   valor: number
   descricao: string
+  origem?: string | null
 }
 
 export default function FolhaPagamentoDetalhes() {
@@ -267,14 +268,14 @@ export default function FolhaPagamentoDetalhes() {
 
       const { data: launchesData, error: launchesErr } = await supabase
         .from('lancamentos_folha')
-        .select('id, tipo, categoria, valor, descricao')
+        .select('id, tipo, categoria, valor, descricao, origem')
         .eq('profile_id', id)
         .eq('mes', month)
         .eq('ano', year)
         .order('created_at', { ascending: false })
 
       if (launchesErr) throw launchesErr
-      setLaunches((launchesData as any) || [])
+      setLaunches((launchesData as Launch[]) || [])
     } catch (error) {
       toast({
         title: 'Erro',
@@ -505,7 +506,7 @@ export default function FolhaPagamentoDetalhes() {
         mes: month,
         ano: year,
         profileId: profile!.id,
-        launches: launches.map((l) => ({
+        launches: launchesFolha.map((l) => ({
           descricao: l.descricao,
           categoria: l.categoria,
           valor: Number(l.valor),
@@ -632,23 +633,27 @@ export default function FolhaPagamentoDetalhes() {
   if (!profile)
     return <div className="p-8 text-center text-muted-foreground">Colaborador não encontrado.</div>
 
-  const totalCredits = launches
+  // Lançamentos de origem 'decimo13' (criados no Simulador de 13º) aparecem na
+  // lista, mas NÃO entram nos totais do salário mensal — o 13º é pago à parte.
+  const launchesFolha = launches.filter((l) => (l as any).origem !== 'decimo13')
+
+  const totalCredits = launchesFolha
     .filter((l) => l.categoria === 'credito')
     .reduce((acc, l) => acc + Number(l.valor), 0)
-  const totalDebits = launches
+  const totalDebits = launchesFolha
     .filter((l) => l.categoria === 'debito')
     .reduce((acc, l) => acc + Number(l.valor), 0)
-  const totalVt = launches
+  const totalVt = launchesFolha
     .filter((l) => l.categoria === 'credito' && l.tipo.toLowerCase() === 'vt')
     .reduce((acc, l) => acc + Number(l.valor), 0)
-  const totalExtras = launches
+  const totalExtras = launchesFolha
     .filter(
       (l) =>
         l.categoria === 'credito' &&
         (l.tipo.toLowerCase() === 'hora_extra' || l.tipo.toLowerCase() === 'bonus'),
     )
     .reduce((acc, l) => acc + Number(l.valor), 0)
-  const totalDiscountsExclVale = launches
+  const totalDiscountsExclVale = launchesFolha
     .filter((l) => l.categoria === 'debito' && l.tipo.toLowerCase() !== 'vale')
     .reduce((acc, l) => acc + Number(l.valor), 0)
   const netPay = (Number(profile.base_salary) || 0) + totalCredits - totalDebits

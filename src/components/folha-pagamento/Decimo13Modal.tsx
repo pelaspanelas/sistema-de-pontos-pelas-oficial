@@ -20,6 +20,7 @@ import {
   HoleriteDecimoPrint,
   HoleriteDecimoData,
 } from '@/components/folha-pagamento/HoleriteDecimo'
+import { LancamentosDecimo } from '@/components/folha-pagamento/LancamentosDecimo'
 
 export interface ColaboradorDecimoOption {
   id: string
@@ -477,6 +478,16 @@ export function Decimo13Modal({ isOpen, onClose, colaboradores }: Decimo13ModalP
                 </div>
               </div>
             ) : null}
+
+            {/* Lançamentos do 13º (o mesmo fluxo dos Lançamentos Manuais da folha).
+                Individual: lista e desconta do valor final. "Todos": botão desabilitado. */}
+            {selectedProfileId && (
+              <LancamentosDecimo
+                profileId={selectedProfileId}
+                ano={Number(year)}
+                valor13={isTodos ? totaisTodos.valor13 : (simulacao?.valor13 ?? 0)}
+              />
+            )}
 
             {semAdmissaoAtiva && isTodos && (
               <p className="text-xs text-muted-foreground">
