@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Dialog,
   DialogContent,
@@ -578,17 +579,21 @@ export function Decimo13Modal({ isOpen, onClose, colaboradores }: Decimo13ModalP
         </DialogContent>
       </Dialog>
 
-      {/* Área de impressão do holerite do 13º (fora do Dialog, visível só na impressão) */}
-      <div ref={printAreaRef} className="decimo13-print-area hidden print:hidden">
-        {holeriteData && (
-          <HoleriteDecimoPrint
-            data={holeriteData}
-            companyLogoUrl={companyLogoUrl}
-            lancamentos={lancamentosHolerite}
-            valorFinal={valorFinalHolerite}
-          />
-        )}
-      </div>
+      {/* Área de impressão do holerite do 13º (portal no body, fora do #root,
+          que fica escondido na impressão; idêntico à impressão em lote da folha) */}
+      {createPortal(
+        <div ref={printAreaRef} className="decimo13-print-area hidden print:hidden">
+          {holeriteData && (
+            <HoleriteDecimoPrint
+              data={holeriteData}
+              companyLogoUrl={companyLogoUrl}
+              lancamentos={lancamentosHolerite}
+              valorFinal={valorFinalHolerite}
+            />
+          )}
+        </div>,
+        document.body,
+      )}
     </>
   )
 }

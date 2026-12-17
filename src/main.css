@@ -190,8 +190,10 @@
   }
 
   /* Impressão do holerite do 13º: esconde o app inteiro e mostra
-     somente a área dedicada, sem interferir na impressão em lote da folha. */
-  body:has(.decimo13-print-active) > #root {
+     somente a área dedicada, sem interferir na impressão em lote da folha.
+     Mesmo padrão do holerite mensal (.print-area): meia folha A4 com
+     padding de 15mm — 2 holerites cabem na mesma folha. */
+  body:has(.decimo13-print-active) > *:not(.decimo13-print-area) {
     display: none !important;
   }
   .decimo13-print-area.decimo13-print-active {
@@ -200,6 +202,11 @@
     top: 0;
     left: 0;
     width: 210mm;
+    height: 148mm;
+    padding: 15mm;
+    box-sizing: border-box;
+    page-break-after: avoid;
+    page-break-inside: avoid;
     z-index: 50;
   }
 }
