@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, Fragment } from 'react'
 import {
   Table,
   TableBody,
@@ -59,6 +59,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
+import { computeWeekSubtotals, computeBonificacao, type WeekSubtotal } from '@/lib/espelho-helpers'
+import { CheckCircle2, XCircle, CalendarRange, Award } from 'lucide-react'
 
 const MONTHS = [
   { value: '0', label: 'Janeiro' },
@@ -101,6 +103,13 @@ function formatDecimalBalance(decimal: number | null | undefined) {
     h += 1
   }
   return `${isNegative ? '-' : '+'}${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`
+}
+
+function weekStartOf(date: Date): Date {
+  const d = new Date(date)
+  d.setDate(d.getDate() - d.getDay())
+  d.setHours(0, 0, 0, 0)
+  return d
 }
 
 function getHoursColor(decimal: number | null | undefined) {
@@ -355,6 +364,9 @@ export default function EspelhoPonto() {
   const [users, setUsers] = useState<{ id: string; name: string }[]>([])
   const [feriados, setFeriados] = useState<any[]>([])
   const [feriasPeriodos, setFeriasPeriodos] = useState<any[]>([])
+  const [schedules, setSchedules] = useState<{ day_of_week: number; entry_time: string | null }[]>(
+    [],
+  )
 
   const [viewMode, setViewMode] = useState<'list' | 'calendar'>('list')
   const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' }>({
@@ -418,41 +430,49 @@ export default function EspelhoPonto() {
       const start = format(new Date(yearInt, monthInt, 1), 'yyyy-MM-dd')
       const end = format(endOfMonth(new Date(yearInt, monthInt, 1)), 'yyyy-MM-dd')
 
-      const [resPontosDiarios, resAjustes, resPontos, resFeriados, resFerias] = await Promise.all([
-        supabase
-          .from('pontos_diarios')
-          .select('*')
-          .eq('profile_id', targetUserId)
-          .gte('data', start)
-          .lte('data', end)
-          .order('data', { ascending: false }),
-        supabase
-          .from('ajuste_ponto')
-          .select('*')
-          .eq('usuario_id', targetUserId)
-          .gte('data_ponto', start)
-          .lte('data_ponto', end),
-        supabase
-          .from('pontos')
-          .select('data, tipo_ponto, tipo_registro')
-          .eq('profile_id', targetUserId)
-          .gte('data', start)
-          .lte('data', end),
-        supabase.from('feriados').select('*').gte('data', start).lte('data', end),
-        supabase
-          .from('ferias')
-          .select('*')
-          .eq('profile_id', targetUserId)
-          .neq('status', 'cancelada')
-          .lte('data_inicio', end)
-          .gte('data_fim', start),
-      ])
+      const [resPontosDiarios, resAjustes, resPontos, resFeriados, resFerias, resSchedules] =
+        await Promise.all([
+          supabase
+            .from('pontos_diarios')
+            .select(
+              'id, data, entrada, saida_almoco, retorno_almoco, saida, horas_calculadas, tipo_registro',
+            )
+            .eq('profile_id', targetUserId)
+            .gte('data', start)
+            .lte('data', end)
+            .order('data', { ascending: false }),
+          supabase
+            .from('ajuste_ponto')
+            .select('*')
+            .eq('usuario_id', targetUserId)
+            .gte('data_ponto', start)
+            .lte('data_ponto', end),
+          supabase
+            .from('pontos')
+            .select('data, tipo_ponto, tipo_registro')
+            .eq('profile_id', targetUserId)
+            .gte('data', start)
+            .lte('data', end),
+          supabase.from('feriados').select('*').gte('data', start).lte('data', end),
+          supabase
+            .from('ferias')
+            .select('*')
+            .eq('profile_id', targetUserId)
+            .neq('status', 'cancelada')
+            .lte('data_inicio', end)
+            .gte('data_fim', start),
+          supabase
+            .from('schedules')
+            .select('day_of_week, entry_time')
+            .eq('profile_id', targetUserId),
+        ])
 
       if (resPontosDiarios.error) throw resPontosDiarios.error
       if (resAjustes.error) throw resAjustes.error
       if (resPontos.error) throw resPontos.error
       if (resFeriados.error) throw resFeriados.error
       if (resFerias.error) throw resFerias.error
+      if (resSchedules.error) throw resSchedules.error
 
       const map: Record<string, Record<string, boolean>> = {}
       resPontos.data?.forEach((p) => {
@@ -500,6 +520,7 @@ export default function EspelhoPonto() {
       setAjustesPendentes((resAjustes.data || []).filter((a) => a.status === 'pendente'))
       setFeriados(resFeriados.data || [])
       setFeriasPeriodos(resFerias.data || [])
+      setSchedules(resSchedules.data || [])
 
       updates.forEach((u) => {
         supabase
@@ -562,6 +583,19 @@ export default function EspelhoPonto() {
     })
     return mapped.reverse()
   }, [records, selectedMonth, selectedYear])
+
+  const weekSubtotals = useMemo(() => computeWeekSubtotals(rowsWithBalance), [rowsWithBalance])
+
+  const weekSubtotalMap = useMemo(() => {
+    const map = new Map<string, WeekSubtotal>()
+    for (const w of weekSubtotals) map.set(w.weekKey, w)
+    return map
+  }, [weekSubtotals])
+
+  const bonificacao = useMemo(
+    () => computeBonificacao(rowsWithBalance, schedules),
+    [rowsWithBalance, schedules],
+  )
 
   const sortedRows = useMemo(() => {
     return [...rowsWithBalance].sort((a, b) => {
@@ -1031,6 +1065,65 @@ export default function EspelhoPonto() {
             </div>
           </CardContent>
         </Card>
+        <Card
+          className={cn(
+            'md:col-span-1 shadow-sm border-l-4',
+            bonificacao.ok ? 'border-l-emerald-500' : 'border-l-red-500',
+          )}
+        >
+          <CardContent className="p-6 space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="space-y-1 min-w-0">
+                <p className="text-sm font-medium text-muted-foreground">Status de Bonificação</p>
+                <p
+                  className={cn(
+                    'text-3xl font-bold tracking-tighter',
+                    bonificacao.ok ? 'text-emerald-600' : 'text-red-600',
+                  )}
+                >
+                  {bonificacao.ok ? 'OK' : 'Não participando'}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Regra: cumprir 08:24/dia, sem atraso &gt; 15 min
+                </p>
+              </div>
+              <div
+                className={cn(
+                  'p-3 rounded-full shrink-0',
+                  bonificacao.ok ? 'bg-emerald-500/10' : 'bg-red-500/10',
+                )}
+              >
+                {bonificacao.ok ? (
+                  <CheckCircle2 className="h-6 w-6 text-emerald-600" />
+                ) : (
+                  <XCircle className="h-6 w-6 text-red-600" />
+                )}
+              </div>
+            </div>
+            {bonificacao.motivos.length > 0 && (
+              <div className="pt-2 border-t space-y-1">
+                {bonificacao.motivos.slice(0, 4).map((m, i) => (
+                  <p key={i} className="text-xs text-red-600 flex items-start gap-1.5">
+                    <XCircle className="w-3 h-3 mt-0.5 shrink-0" /> {m.texto}
+                  </p>
+                ))}
+                {bonificacao.motivos.length > 4 && (
+                  <p className="text-xs text-muted-foreground">
+                    + {bonificacao.motivos.length - 4} outro(s) motivo(s) no mês
+                  </p>
+                )}
+              </div>
+            )}
+            {bonificacao.ok && (
+              <div className="pt-2 border-t">
+                <p className="text-xs text-emerald-600 flex items-center gap-1.5">
+                  <Award className="w-3.5 h-3.5" />
+                  Jornada 08:24 cumprida sem atrasos &gt; 15 min no mês
+                </p>
+              </div>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
       <Tabs defaultValue="espelho" className="w-full">
@@ -1291,45 +1384,73 @@ export default function EspelhoPonto() {
                       <TableBody>
                         {sortedRows.map((row) => {
                           const isFerias = isDiaDeFerias(row.data)
+                          // Último dia (mais antigo) de cada semana na listagem
+                          // descendente: fecha a semana e mostra o subtotal dela
+                          const rowData = new Date(`${row.data}T00:00:00`)
+                          const weekStartKey = format(weekStartOf(rowData), 'yyyy-MM-dd')
+                          const prevRow = sortedRows[sortedRows.indexOf(row) + 1]
+                          const isWeekClose =
+                            !!prevRow &&
+                            weekStartOf(new Date(`${prevRow.data}T00:00:00`)).getTime() !==
+                              weekStartOf(rowData).getTime()
+                          const weekInfo = isWeekClose ? weekSubtotalMap.get(weekStartKey) : null
+
                           return (
-                            <TableRow
-                              key={row.id}
-                              className={cn(
-                                'hover:bg-muted/30',
-                                isFerias && 'bg-blue-50/30',
-                                row.isSunday && !isFerias && 'bg-muted/20',
-                                (row.hasIncomplete || row.isMissing) &&
-                                  'bg-red-50/60 border-l-4 border-l-red-400',
-                              )}
-                            >
-                              <TableCell className="font-medium">
-                                <div>
-                                  {format(parseISO(row.data), 'dd/MM/yyyy')}
-                                  {row.isSunday && !isFerias && (
-                                    <span className="block text-xs text-muted-foreground font-normal">
-                                      Domingo, Folga Semanal
-                                    </span>
-                                  )}
-                                  {row.isMissing && (
-                                    <span className="block text-xs text-red-600 font-normal">
-                                      Registro faltante
-                                    </span>
-                                  )}
-                                </div>
-                              </TableCell>
-                              <TableCell>{renderCell(row, 'entrada')}</TableCell>
-                              <TableCell>{renderCell(row, 'saida_almoco')}</TableCell>
-                              <TableCell>{renderCell(row, 'retorno_almoco')}</TableCell>
-                              <TableCell>{renderCell(row, 'saida')}</TableCell>
-                              <TableCell
-                                className={`font-medium ${getHoursColor(row.horas_calculadas)}`}
+                            <Fragment key={row.id}>
+                              <TableRow
+                                className={cn(
+                                  'hover:bg-muted/30',
+                                  isFerias && 'bg-blue-50/30',
+                                  row.isSunday && !isFerias && 'bg-muted/20',
+                                  (row.hasIncomplete || row.isMissing) &&
+                                    'bg-red-50/60 border-l-4 border-l-red-400',
+                                )}
                               >
-                                {formatDecimalHours(row.horas_calculadas)}
-                              </TableCell>
-                              <TableCell className="text-right font-medium text-foreground">
-                                {formatDecimalHours(row.horas_acumuladas_linha)}
-                              </TableCell>
-                            </TableRow>
+                                <TableCell className="font-medium">
+                                  <div>
+                                    {format(parseISO(row.data), 'dd/MM/yyyy')}
+                                    {row.isSunday && !isFerias && (
+                                      <span className="block text-xs text-muted-foreground font-normal">
+                                        Domingo, Folga Semanal
+                                      </span>
+                                    )}
+                                    {row.isMissing && (
+                                      <span className="block text-xs text-red-600 font-normal">
+                                        Registro faltante
+                                      </span>
+                                    )}
+                                  </div>
+                                </TableCell>
+                                <TableCell>{renderCell(row, 'entrada')}</TableCell>
+                                <TableCell>{renderCell(row, 'saida_almoco')}</TableCell>
+                                <TableCell>{renderCell(row, 'retorno_almoco')}</TableCell>
+                                <TableCell>{renderCell(row, 'saida')}</TableCell>
+                                <TableCell
+                                  className={`font-medium ${getHoursColor(row.horas_calculadas)}`}
+                                >
+                                  {formatDecimalHours(row.horas_calculadas)}
+                                </TableCell>
+                                <TableCell className="text-right font-medium text-foreground">
+                                  {formatDecimalHours(row.horas_acumuladas_linha)}
+                                </TableCell>
+                              </TableRow>
+                              {weekInfo && (
+                                <TableRow className="bg-muted/50 font-semibold hover:bg-muted/50">
+                                  <TableCell colSpan={5}>
+                                    <span className="inline-flex items-center gap-2 text-sm">
+                                      <CalendarRange className="w-4 h-4 text-primary" />
+                                      Subtotal da semana ({weekInfo.label}):
+                                    </span>
+                                  </TableCell>
+                                  <TableCell
+                                    className={`font-bold ${getHoursColor(weekInfo.total)}`}
+                                  >
+                                    {formatDecimalHours(weekInfo.total)}
+                                  </TableCell>
+                                  <TableCell />
+                                </TableRow>
+                              )}
+                            </Fragment>
                           )
                         })}
                       </TableBody>
@@ -1339,6 +1460,14 @@ export default function EspelhoPonto() {
                   <div className="md:hidden space-y-4">
                     {sortedRows.map((row) => {
                       const isFerias = isDiaDeFerias(row.data)
+                      const rowData = new Date(`${row.data}T00:00:00`)
+                      const weekStartKey = format(weekStartOf(rowData), 'yyyy-MM-dd')
+                      const prevRow = sortedRows[sortedRows.indexOf(row) + 1]
+                      const isWeekClose =
+                        !!prevRow &&
+                        weekStartOf(new Date(`${prevRow.data}T00:00:00`)).getTime() !==
+                          weekStartOf(rowData).getTime()
+                      const weekInfo = isWeekClose ? weekSubtotalMap.get(weekStartKey) : null
                       return (
                         <Card
                           key={row.id}
@@ -1390,6 +1519,20 @@ export default function EspelhoPonto() {
                         </Card>
                       )
                     })}
+                    {weekSubtotals.map((w) => (
+                      <div
+                        key={w.weekKey}
+                        className="flex items-center justify-between rounded-md border bg-muted/30 px-4 py-2"
+                      >
+                        <span className="inline-flex items-center gap-2 text-sm font-medium">
+                          <CalendarRange className="w-4 h-4 text-primary" />
+                          Subtotal da semana ({w.label}):
+                        </span>
+                        <span className={`font-bold ${getHoursColor(w.total)}`}>
+                          {formatDecimalHours(w.total)}
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 </>
               )}
