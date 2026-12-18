@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { supabase } from '@/lib/supabase/client'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
@@ -25,6 +26,7 @@ import {
   Users,
   Loader2,
   ChevronRight,
+  ChevronLeft,
   Lock,
   Unlock,
   Printer,
@@ -103,9 +105,50 @@ const months = [
 
 const years = Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i)
 
+function formatCompetencia(y: number, m: number) {
+  return `${m.toString().padStart(2, '0')}/${y}`
+}
+
 export default function FolhaPagamento() {
-  const [month, setMonth] = useState((new Date().getMonth() + 1).toString())
-  const [year, setYear] = useState(new Date().getFullYear().toString())
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  // Competência persistida na URL (?mes=&ano=): navegar entre páginas
+  // (folha individual) e voltar mantém o mês selecionado.
+  const queryMonth = searchParams.get('mes')
+  const queryYear = searchParams.get('ano')
+  const now = new Date()
+  const defaultMonth = (now.getMonth() + 1).toString()
+  const defaultYear = now.getFullYear().toString()
+
+  const month = queryMonth && queryYear ? queryMonth : defaultMonth
+  const year = queryMonth && queryYear ? queryYear : defaultYear
+
+  function setCompetencia(newMonth: string, newYear: string) {
+    setSearchParams(
+      { mes: newMonth, ano: newYear },
+      { replace: searchParams.get('mes') === null }, // 1ª navegação não empilha histórico
+    )
+  }
+
+  // Deslocamento em meses a partir da competência atual (negativo = passado)
+  function shiftCompetencia(deltaMonths: number) {
+    const d = new Date(Number(year), Number(month) - 1 + deltaMonths, 1)
+    setCompetencia((d.getMonth() + 1).toString(), d.getFullYear().toString())
+  }
+
+  // Janela de botões: 3 competências anteriores, a selecionada e as 3 seguintes
+  const monthOptions = useMemo(() => {
+    const base = new Date(Number(year), Number(month) - 1, 1)
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(base.getFullYear(), base.getMonth() + (i - 3), 1)
+      return {
+        key: `${d.getFullYear()}-${d.getMonth()}`,
+        month: d.getMonth() + 1,
+        year: d.getFullYear(),
+        label: formatCompetencia(d.getFullYear(), d.getMonth() + 1),
+      }
+    })
+  }, [month, year])
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<PayrollItem[]>([])
   const [isClosed, setIsClosed] = useState(false)
@@ -815,30 +858,71 @@ export default function FolhaPagamento() {
                 {isClosed ? 'Mês Finalizado' : 'Finalizar Mês'}
               </Button>
             )}
-            <Select value={month} onValueChange={setMonth}>
-              <SelectTrigger className="w-[140px]">
-                <SelectValue placeholder="Mês" />
-              </SelectTrigger>
-              <SelectContent>
-                {months.map((m, i) => (
-                  <SelectItem key={i} value={(i + 1).toString()}>
-                    {m}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={year} onValueChange={setYear}>
-              <SelectTrigger className="w-[120px]">
-                <SelectValue placeholder="Ano" />
-              </SelectTrigger>
-              <SelectContent>
-                {years.map((y) => (
-                  <SelectItem key={y} value={y.toString()}>
-                    {y}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div
+              className="flex flex-wrap items-center gap-2"
+              role="group"
+              aria-label="Selecionar competência da folha"
+            >
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Competência anterior"
+                onClick={() => shiftCompetencia(-1)}
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </Button>
+
+              {monthOptions.map((opt) => {
+                const isActive = opt.month === Number(month) && opt.year === Number(year)
+                return (
+                  <Button
+                    key={opt.key}
+                    variant={isActive ? 'default' : 'outline'}
+                    size="sm"
+                    aria-current={isActive ? 'true' : undefined}
+                    aria-label={`Folha de ${opt.label}`}
+                    onClick={() => setCompetencia(opt.month.toString(), opt.year.toString())}
+                    title={isActive ? 'Competência atual' : undefined}
+                  >
+                    {opt.label}
+                  </Button>
+                )
+              })}
+
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="Próxima competência"
+                onClick={() => shiftCompetencia(1)}
+              >
+                <ChevronRight className="w-4 h-4" />
+              </Button>
+
+              <Select value={month} onValueChange={(m) => setCompetencia(m, year)}>
+                <SelectTrigger className="w-[140px]">
+                  <SelectValue placeholder="Mês" />
+                </SelectTrigger>
+                <SelectContent>
+                  {months.map((m, i) => (
+                    <SelectItem key={i} value={(i + 1).toString()}>
+                      {m}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={year} onValueChange={(y) => setCompetencia(month, y)}>
+                <SelectTrigger className="w-[120px]">
+                  <SelectValue placeholder="Ano" />
+                </SelectTrigger>
+                <SelectContent>
+                  {years.map((y) => (
+                    <SelectItem key={y} value={y.toString()}>
+                      {y}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
         </div>
 

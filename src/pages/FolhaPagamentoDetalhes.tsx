@@ -33,6 +33,8 @@ import {
 import {
   Loader2,
   ArrowLeft,
+  ChevronRight,
+  ChevronLeft,
   Plus,
   Trash2,
   DollarSign,
@@ -92,6 +94,7 @@ export default function FolhaPagamentoDetalhes() {
 
   const [loading, setLoading] = useState(true)
   const [profile, setProfile] = useState<Profile | null>(null)
+  const [siblingIds, setSiblingIds] = useState<string[]>([])
   const [launches, setLaunches] = useState<Launch[]>([])
   const [daysWorked, setDaysWorked] = useState(0)
   const [totalHours, setTotalHours] = useState(0)
@@ -121,6 +124,42 @@ export default function FolhaPagamentoDetalhes() {
   useEffect(() => {
     if (id) fetchData()
   }, [id, month, year])
+
+  // Lista de colaboradores da folha desta competência (mesma ordem/filtro da
+  // listagem: entra_folha, Ativo, admitidos até o fim do mês). Serve para o
+  // botão "próximo colaborador" sem voltar à listagem.
+  useEffect(() => {
+    async function fetchSiblings() {
+      const endDateDate = new Date(year, month, 0)
+      const endDate = `${year}-${month.toString().padStart(2, '0')}-${endDateDate.getDate().toString().padStart(2, '0')}`
+
+      const { data: profiles } = await supabase
+        .from('profiles')
+        .select('id, name, admission_date, entra_folha' as any)
+        .eq('status', 'Ativo')
+
+      // Mesmos filtro e ordem da listagem da folha: entra_folha (null entra),
+      // admitidos até o fim do mês, ordenado por nome
+      const ordered = (profiles || [])
+        .filter((p: any) => p.entra_folha !== false)
+        .filter((p: any) => !p.admission_date || p.admission_date <= endDate)
+        .sort((a: any, b: any) => (a.name || '').localeCompare(b.name || '', 'pt-BR'))
+        .map((p: any) => p.id as string)
+
+      setSiblingIds(ordered)
+    }
+    fetchSiblings()
+  }, [month, year])
+
+  const currentIndex = id ? siblingIds.indexOf(id) : -1
+  const prevId = currentIndex > 0 ? siblingIds[currentIndex - 1] : null
+  const nextId =
+    currentIndex >= 0 && currentIndex < siblingIds.length - 1 ? siblingIds[currentIndex + 1] : null
+
+  function goToSibling(targetId: string | null) {
+    if (!targetId) return
+    navigate(`/folha-pagamento/${targetId}?month=${month}&year=${year}`)
+  }
 
   async function fetchData() {
     setLoading(true)
@@ -666,17 +705,48 @@ export default function FolhaPagamentoDetalhes() {
       <div className="flex-1 space-y-4 p-4 md:p-8 pt-6 animate-fade-in print:hidden">
         <div className="flex justify-between items-start mb-8">
           <div className="flex items-center space-x-4">
-            <Button variant="outline" size="icon" onClick={() => navigate('/folha-pagamento')}>
+            <Button
+              variant="outline"
+              size="icon"
+              aria-label="Voltar para a folha de pagamento"
+              onClick={() => navigate(`/folha-pagamento?mes=${month}&ano=${year}`)}
+            >
               <ArrowLeft className="h-4 w-4" />
             </Button>
             <div>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-3xl font-bold tracking-tight">{profile.name}</h2>
                 {isClosed && (
                   <span className="flex items-center text-xs font-medium bg-rose-100 text-rose-700 px-2 py-1 rounded-full">
                     <Lock className="w-3 h-3 mr-1" /> Mês Fechado
                   </span>
                 )}
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label={
+                    prevId
+                      ? `Colaborador anterior (${currentIndex} de ${siblingIds.length})`
+                      : 'Primeiro colaborador da folha'
+                  }
+                  disabled={!prevId}
+                  onClick={() => goToSibling(prevId)}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label={
+                    nextId
+                      ? `Próximo colaborador (${currentIndex + 2} de ${siblingIds.length})`
+                      : 'Último colaborador da folha'
+                  }
+                  disabled={!nextId}
+                  onClick={() => goToSibling(nextId)}
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
               </div>
               <p className="text-muted-foreground capitalize mt-1">
                 {profile.role || 'Sem cargo'} • {monthName} de {year}
